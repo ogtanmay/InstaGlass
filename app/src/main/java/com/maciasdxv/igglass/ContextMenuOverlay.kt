@@ -15,7 +15,6 @@ import android.graphics.RenderNode
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.SystemClock
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -26,6 +25,7 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -33,12 +33,12 @@ import kotlin.math.roundToInt
 /**
  * Menú contextual flotante estilo iOS 26 Liquid Glass con tarjeta "peek":
  *
- *  1. Desenfoca y oscurece el fondo detrás del elemento pulsado.
- *  2. Eleva una captura viva en GPU ([RenderNode]) del post o elemento de
- *     cuadrícula con esquinas redondeadas y sombra flotante.
- *  3. Despliega con física de resorte un menú flotante desacoplado sobre
- *     [GlassSurfaceDrawable] con bordes especulares suaves y acciones reales
- *     (Like, Comment, Share, Save, etc.).
+ *  1. Atenúa ligeramente el fondo conservando el color vivo detrás del menú.
+ *  2. Eleva una tarjeta peek unificada con encabezado de autor (avatar +
+ *     usuario) y captura GPU ([RenderNode]) del post o miniatura.
+ *  3. Despliega debajo, centrado y sin recortar filas, un menú flotante
+ *     translúcido sobre [GlassSurfaceDrawable] con iconos a la izquierda +
+ *     etiquetas, refracción de borde y brillo especular suave.
  *  4. Soporta arrastrar el dedo directo desde la pulsación larga por las filas
  *     del menú (drag-to-select) o tocar después de soltar.
  */
@@ -50,6 +50,7 @@ internal class ContextMenuOverlay(
     private val actions: List<MenuAction>,
     private val isDark: () -> Boolean,
     private val isGridItem: Boolean = false,
+    private val authorHeader: AuthorHeader? = null,
     private val onDismissed: () -> Unit = {},
 ) : FrameLayout(context) {
 
@@ -63,6 +64,11 @@ internal class ContextMenuOverlay(
         MORE,
     }
 
+    data class AuthorHeader(
+        val username: String,
+        val avatarView: View? = null,
+    )
+
     data class MenuAction(
         val id: String,
         val title: String,
@@ -74,13 +80,18 @@ internal class ContextMenuOverlay(
 
     private val density = resources.displayMetrics.density
     private fun dp(v: Float) = v * density
+    private fun dpx(v: Float) = (v * density).roundToInt()
 
-    private val backdropScale = 0.25f
+    private val backdropScale = 0.35f
     private val backdropNode = RenderNode("igglass-ctx-backdrop")
     private val peekNode = RenderNode("igglass-ctx-peek")
+    private val avatarNode = RenderNode("igglass-ctx-avatar")
 
     private var backdropReady = false
     private var peekReady = false
+    private var avatarReady = false
+    private var avatarSrcW = 1
+    private var avatarSrcH = 1
     private var backdropBlurApplied = -1f
 
     private val targetWindowRect = RectF()
@@ -88,7 +99,10 @@ internal class ContextMenuOverlay(
     private val menuRect = RectF()
 
     private val peekContainer: FrameLayout
-    private val menuCard: LinearLayout
+    private val headerHeightPx = if (authorHeader != null) dpx(44f) else 0
+    private val menuCard: FrameLayout
+    private val menuScroll: ScrollView
+    private val rowsContainer: LinearLayout
     private val menuGlass: GlassSurfaceDrawable
     private val rowViews = ArrayList<MenuRow>()
 
@@ -109,6 +123,13 @@ internal class ContextMenuOverlay(
     }
 
     private val scrimPaint = Paint()
+    private val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val headerTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.DEFAULT, 600, false)
+        textSize = dp(13.5f)
+    }
+    private val avatarFallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val avatarClipPath = Path()
     private val peekRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = Color.WHITE
@@ -123,31 +144,71 @@ internal class ContextMenuOverlay(
 
         val themeColorProvider = { if (isDark()) 0xFF0C1014.toInt() else Color.WHITE }
 
-        // Tarjeta peek elevada (muestra la captura nítida del post o miniatura).
+        // Tarjeta peek unificada (encabezado de autor + media redondeada).
         peekContainer = object : FrameLayout(context) {
             override fun dispatchDraw(canvas: Canvas) {
                 super.dispatchDraw(canvas)
-                if (peekReady && canvas.isHardwareAccelerated) {
-                    val r = dp(22f)
+                val w = width.toFloat()
+                val h = height.toFloat()
+                if (w <= 0f || h <= 0f) return
+                val dark = isDark()
+
+                if (authorHeader != null && headerHeightPx > 0) {
+                    headerPaint.color = if (dark) 0xFF1A1C20.toInt() else 0xFFF7F8FA.toInt()
+                    canvas.drawRect(0f, 0f, w, headerHeightPx.toFloat(), headerPaint)
+
+                    val avSize = dp(26f)
+                    val avLeft = dp(12f)
+                    val avTop = (headerHeightPx - avSize) / 2f
+                    val cx = avLeft + avSize / 2f
+                    val cy = avTop + avSize / 2f
+
                     canvas.save()
+                    avatarClipPath.rewind()
+                    avatarClipPath.addCircle(cx, cy, avSize / 2f, Path.Direction.CW)
+                    canvas.clipPath(avatarClipPath)
+                    if (avatarReady && canvas.isHardwareAccelerated) {
+                        canvas.save()
+                        canvas.translate(avLeft, avTop)
+                        canvas.scale(avSize / avatarSrcW.coerceAtLeast(1), avSize / avatarSrcH.coerceAtLeast(1))
+                        canvas.drawRenderNode(avatarNode)
+                        canvas.restore()
+                    } else {
+                        avatarFallbackPaint.color = if (dark) 0xFF3A3E45.toInt() else 0xFFD8DCE3.toInt()
+                        canvas.drawCircle(cx, cy, avSize / 2f, avatarFallbackPaint)
+                    }
+                    canvas.restore()
+
+                    headerTextPaint.color = if (dark) Color.WHITE else 0xFF111315.toInt()
+                    val fm = headerTextPaint.fontMetrics
+                    val textY = headerHeightPx / 2f - (fm.ascent + fm.descent) / 2f
+                    canvas.drawText(authorHeader.username, avLeft + avSize + dp(10f), textY, headerTextPaint)
+                }
+
+                if (peekReady && canvas.isHardwareAccelerated) {
+                    val mediaH = (h - headerHeightPx).coerceAtLeast(1f)
+                    canvas.save()
+                    canvas.translate(0f, headerHeightPx.toFloat())
                     canvas.scale(
-                        width / targetWindowRect.width().coerceAtLeast(1f),
-                        height / targetWindowRect.height().coerceAtLeast(1f),
+                        w / targetWindowRect.width().coerceAtLeast(1f),
+                        mediaH / targetWindowRect.height().coerceAtLeast(1f),
                     )
                     canvas.drawRenderNode(peekNode)
                     canvas.restore()
-                    peekRimPaint.strokeWidth = dp(0.75f)
-                    peekRimPaint.alpha = if (isDark()) 64 else 90
-                    canvas.drawRoundRect(
-                        peekRimPaint.strokeWidth / 2f,
-                        peekRimPaint.strokeWidth / 2f,
-                        width - peekRimPaint.strokeWidth / 2f,
-                        height - peekRimPaint.strokeWidth / 2f,
-                        r,
-                        r,
-                        peekRimPaint,
-                    )
                 }
+
+                val r = dp(22f)
+                peekRimPaint.strokeWidth = dp(0.75f)
+                peekRimPaint.alpha = if (dark) 56 else 84
+                canvas.drawRoundRect(
+                    peekRimPaint.strokeWidth / 2f,
+                    peekRimPaint.strokeWidth / 2f,
+                    w - peekRimPaint.strokeWidth / 2f,
+                    h - peekRimPaint.strokeWidth / 2f,
+                    r,
+                    r,
+                    peekRimPaint,
+                )
             }
         }.apply {
             val radius = dp(22f)
@@ -161,13 +222,10 @@ internal class ContextMenuOverlay(
         }
         addView(peekContainer)
 
-        // Menú flotante de vidrio líquido desacoplado.
-        menuCard = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
+        // Menú flotante de vidrio líquido desacoplado (iconos a la izquierda + texto).
+        menuCard = FrameLayout(context).apply {
             clipChildren = false
             clipToPadding = false
-            val padV = dp(6f).roundToInt()
-            setPadding(0, padV, 0, padV)
         }
         menuGlass = GlassSurfaceDrawable(
             host = menuCard,
@@ -178,13 +236,31 @@ internal class ContextMenuOverlay(
             customRecorder = { rec -> recordMenuBackdrop(rec) },
         )
         menuCard.background = menuGlass
+
+        rowsContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val padV = dpx(6f)
+            setPadding(dpx(6f), padV, dpx(6f), padV)
+        }
+        menuScroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(
+                rowsContainer,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
+            )
+        }
+        menuCard.addView(
+            menuScroll,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
+        )
         buildRows()
         addView(menuCard)
     }
 
     private fun buildRows() {
         rowViews.clear()
-        menuCard.removeAllViews()
+        rowsContainer.removeAllViews()
         actions.forEachIndexed { index, action ->
             if (action.dividerAbove && index > 0) {
                 val divider = View(context).apply {
@@ -193,14 +269,16 @@ internal class ContextMenuOverlay(
                         else Color.argb(24, 0, 0, 0),
                     )
                 }
-                menuCard.addView(
+                rowsContainer.addView(
                     divider,
                     LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
-                        dp(0.75f).roundToInt().coerceAtLeast(1),
+                        dpx(0.75f).coerceAtLeast(1),
                     ).apply {
-                        topMargin = dp(4f).roundToInt()
-                        bottomMargin = dp(4f).roundToInt()
+                        leftMargin = dpx(12f)
+                        rightMargin = dpx(12f)
+                        topMargin = dpx(3f)
+                        bottomMargin = dpx(3f)
                     },
                 )
             }
@@ -208,11 +286,11 @@ internal class ContextMenuOverlay(
                 triggerAction(action)
             }
             rowViews += row
-            menuCard.addView(
+            rowsContainer.addView(
                 row,
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(48f).roundToInt(),
+                    dpx(46f),
                 ),
             )
         }
@@ -273,7 +351,6 @@ internal class ContextMenuOverlay(
                     return true
                 }
                 if (dragLeftPeek) {
-                    // Arrastró hacia el menú y soltó fuera -> cerrar suavemente.
                     setHoveredRow(-1)
                     dismiss()
                     return true
@@ -290,18 +367,17 @@ internal class ContextMenuOverlay(
     }
 
     private fun findRowAt(x: Float, y: Float): Int {
-        val mLoc = IntArray(2)
-        val oLoc = IntArray(2)
-        getLocationOnScreen(oLoc)
-        menuCard.getLocationOnScreen(mLoc)
+        val oLoc = IntArray(2).also { getLocationOnScreen(it) }
+        val mLoc = IntArray(2).also { menuCard.getLocationOnScreen(it) }
         val mx = x - (mLoc[0] - oLoc[0])
         val my = y - (mLoc[1] - oLoc[1])
         if (mx < 0f || mx > menuCard.width || my < 0f || my > menuCard.height) return -1
         for (i in rowViews.indices) {
             val row = rowViews[i]
-            if (mx >= row.left && mx <= row.right && my >= row.top && my <= row.bottom) {
-                return i
-            }
+            val rLoc = IntArray(2).also { row.getLocationOnScreen(it) }
+            val top = (rLoc[1] - oLoc[1]).toFloat()
+            val bottom = top + row.height
+            if (y >= top && y <= bottom) return i
         }
         return -1
     }
@@ -336,7 +412,7 @@ internal class ContextMenuOverlay(
             (targetLoc[1] - rootLoc[1] + targetView.height).toFloat(),
         )
 
-        // 1. Fondo desenfocado.
+        // 1. Fondo capturado limpio para que el vidrio del menú refracte los colores vivos.
         try {
             val bw = (rootW * backdropScale).roundToInt().coerceAtLeast(1)
             val bh = (rootH * backdropScale).roundToInt().coerceAtLeast(1)
@@ -372,6 +448,27 @@ internal class ContextMenuOverlay(
             peekReady = false
             GlassLog.w("no se pudo capturar la tarjeta peek", t)
         }
+
+        // 3. Avatar del autor si está disponible.
+        val av = authorHeader?.avatarView
+        if (av != null && av.width > 0 && av.height > 0 && av.isShown) {
+            try {
+                avatarSrcW = av.width
+                avatarSrcH = av.height
+                avatarNode.setPosition(0, 0, avatarSrcW, avatarSrcH)
+                val rec = avatarNode.beginRecording(avatarSrcW, avatarSrcH)
+                try {
+                    av.draw(rec)
+                } finally {
+                    avatarNode.endRecording()
+                }
+                avatarReady = true
+            } catch (_: Throwable) {
+                avatarReady = false
+            }
+        } else {
+            avatarReady = false
+        }
     }
 
     private fun applyBackdropBlur() {
@@ -394,75 +491,60 @@ internal class ContextMenuOverlay(
         val topInset = sysBars?.top?.toFloat()?.coerceAtLeast(dp(24f)) ?: dp(24f)
         val bottomInset = sysBars?.bottom?.toFloat()?.coerceAtLeast(dp(20f)) ?: dp(20f)
 
-        val menuW = dp(242f).coerceAtMost(w - padH * 2f).roundToInt()
-        menuCard.measure(
+        val menuW = dp(236f).coerceAtMost(w - padH * 2f).roundToInt()
+        // Medir primero todas las filas sin restricción para evitar cualquier recorte en el último botón.
+        rowsContainer.measure(
             MeasureSpec.makeMeasureSpec(menuW, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec((h * 0.55f).roundToInt(), MeasureSpec.AT_MOST),
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
         )
-        val menuH = menuCard.measuredHeight.toFloat()
+        val fullMenuH = rowsContainer.measuredHeight.toFloat()
         val gap = dp(12f)
+        val availTotalH = (h - topInset - bottomInset - gap - dp(16f)).coerceAtLeast(dp(180f))
 
-        // Calcular el tamaño de la tarjeta peek.
+        // Reservar espacio para todo el menú; la tarjeta peek se adapta si hace falta.
+        val menuH = fullMenuH.coerceAtMost(availTotalH * 0.52f)
+        val maxPeekTotalH = (availTotalH - menuH).coerceAtLeast(dp(140f))
+        val maxMediaH = (maxPeekTotalH - headerHeightPx).coerceAtLeast(dp(96f))
+
         val rawW = targetWindowRect.width().coerceAtLeast(dp(72f))
         val rawH = targetWindowRect.height().coerceAtLeast(dp(72f))
         val aspect = rawH / rawW
-        val maxPeekH = (h - topInset - bottomInset - menuH - gap - dp(16f)).coerceAtLeast(dp(120f))
         val desiredPeekW = if (isGridItem) {
-            minOf(w - padH * 2f, maxOf(rawW * 1.65f, dp(240f)))
+            minOf(w - padH * 2f, maxOf(rawW * 2.15f, dp(312f)))
         } else {
             minOf(w - padH * 2f, rawW * GlassParams.PEEK_CARD_SCALE)
         }
         var peekW = desiredPeekW
-        var peekH = peekW * aspect
-        if (peekH > maxPeekH) {
-            peekH = maxPeekH
-            peekW = (peekH / aspect).coerceAtLeast(dp(96f))
+        var mediaH = peekW * aspect
+        if (mediaH > maxMediaH) {
+            mediaH = maxMediaH
+            peekW = (mediaH / aspect).coerceAtLeast(dp(120f))
         }
+        val peekTotalH = mediaH + headerHeightPx
 
-        // Centrar horizontalmente las cuadrículas grandes y mantener los posts alineados.
-        val peekLeft = if (isGridItem) {
-            ((targetWindowRect.centerX() - peekW / 2f))
-                .coerceIn(padH, w - padH - peekW)
-        } else {
-            ((w - peekW) / 2f).coerceIn(padH, w - padH - peekW)
-        }
+        val peekLeft = ((w - peekW) / 2f).coerceIn(padH, w - padH - peekW)
+        val idealTop = targetWindowRect.centerY() - peekTotalH / 2f
+        val maxTop = (h - bottomInset - menuH - gap - peekTotalH).coerceAtLeast(topInset)
+        val peekTop = idealTop.coerceIn(topInset, maxTop)
+        val menuTop = peekTop + peekTotalH + gap
+        val menuLeft = (peekLeft + (peekW - menuW) / 2f).coerceIn(padH, w - padH - menuW)
 
-        // Intentar colocar el menú debajo de la tarjeta peek; si no cabe, subir el par o ponerlo encima.
-        val idealTop = targetWindowRect.centerY() - peekH / 2f
-        val maxTopForBelow = h - bottomInset - menuH - gap - peekH
-        val peekTop: Float
-        val menuTop: Float
-        if (idealTop <= maxTopForBelow && idealTop >= topInset) {
-            peekTop = idealTop
-            menuTop = peekTop + peekH + gap
-        } else if (h - topInset - bottomInset >= peekH + gap + menuH) {
-            // Reacomodar verticalmente el conjunto (estilo iOS).
-            val minTop = topInset
-            peekTop = idealTop.coerceIn(minTop, maxTopForBelow)
-            menuTop = peekTop + peekH + gap
-        } else {
-            peekTop = topInset
-            menuTop = (peekTop + peekH + gap).coerceAtMost(h - bottomInset - menuH)
-        }
-
-        val menuLeft = if (isGridItem) {
-            (peekLeft + (peekW - menuW) / 2f).coerceIn(padH, w - padH - menuW)
-        } else {
-            (peekLeft).coerceIn(padH, w - padH - menuW)
-        }
-
-        peekRect.set(peekLeft, peekTop, peekLeft + peekW, peekTop + peekH)
+        peekRect.set(peekLeft, peekTop, peekLeft + peekW, peekTop + peekTotalH)
         menuRect.set(menuLeft, menuTop, menuLeft + menuW, menuTop + menuH)
 
         peekContainer.measure(
             MeasureSpec.makeMeasureSpec(peekW.roundToInt(), MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(peekH.roundToInt(), MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(peekTotalH.roundToInt(), MeasureSpec.EXACTLY),
         )
         peekContainer.layout(
             peekRect.left.roundToInt(),
             peekRect.top.roundToInt(),
             peekRect.right.roundToInt(),
             peekRect.bottom.roundToInt(),
+        )
+        menuCard.measure(
+            MeasureSpec.makeMeasureSpec(menuW, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(menuH.roundToInt(), MeasureSpec.EXACTLY),
         )
         menuCard.layout(
             menuRect.left.roundToInt(),
@@ -505,7 +587,9 @@ internal class ContextMenuOverlay(
             rec.drawRenderNode(backdropNode)
             rec.restore()
         }
-        val dimAlpha = (GlassParams.MENU_BACKDROP_DIM * openProgress.coerceIn(0f, 1f) * 255).roundToInt().coerceIn(0, 255)
+        val dimAlpha = ((GlassParams.MENU_BACKDROP_DIM * 0.45f) * openProgress.coerceIn(0f, 1f) * 255)
+            .roundToInt()
+            .coerceIn(0, 255)
         if (dimAlpha > 0) {
             scrimPaint.color = Color.argb(dimAlpha, 0, 0, 0)
             rec.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
@@ -535,7 +619,6 @@ internal class ContextMenuOverlay(
         }
         openProgress = springValue.toFloat()
 
-        // Aplicar transformación de apertura/cierre estilo iOS 26.
         val cardScale = lerp(0.92f, 1f, openProgress)
         peekContainer.pivotX = peekContainer.width / 2f
         peekContainer.pivotY = peekContainer.height / 2f
@@ -608,7 +691,7 @@ internal class ContextMenuOverlay(
         super.onDetachedFromWindow()
     }
 
-    /** Fila del menú contextual con etiqueta, glifo vectorial y píldora de resaltado al arrastrar. */
+    /** Fila del menú con icono a la izquierda + etiqueta (estilo captura de referencia). */
     private class MenuRow(
         context: Context,
         private val action: MenuAction,
@@ -625,8 +708,8 @@ internal class ContextMenuOverlay(
         init {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            val padH = dp(16f).roundToInt()
-            val padV = dp(4f).roundToInt()
+            val padH = (12f * density).roundToInt()
+            val padV = (4f * density).roundToInt()
             setPadding(padH, padV, padH, padV)
 
             val bg = GradientDrawable().apply {
@@ -641,16 +724,22 @@ internal class ContextMenuOverlay(
                 else -> 0xFF111315.toInt()
             }
 
+            icon = GlyphView(context, action.glyph, textColor)
+            addView(
+                icon,
+                LayoutParams((22f * density).roundToInt(), (22f * density).roundToInt()).apply {
+                    rightMargin = (14f * density).roundToInt()
+                },
+            )
+
             label = TextView(context).apply {
                 text = action.title
                 textSize = 15f
                 typeface = Typeface.create(Typeface.DEFAULT, 500, false)
                 setTextColor(textColor)
+                setSingleLine()
             }
             addView(label, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-
-            icon = GlyphView(context, action.glyph, textColor)
-            addView(icon, LayoutParams(dp(20f).roundToInt(), dp(20f).roundToInt()))
 
             setOnClickListener { onClick() }
         }
@@ -661,7 +750,7 @@ internal class ContextMenuOverlay(
             val bg = background as? GradientDrawable ?: return
             bg.setColor(
                 if (!value) Color.TRANSPARENT
-                else if (isDark()) Color.argb(42, 255, 255, 255)
+                else if (isDark()) Color.argb(46, 255, 255, 255)
                 else Color.argb(26, 0, 0, 0),
             )
             invalidate()
@@ -686,7 +775,7 @@ internal class ContextMenuOverlay(
         private val density = resources.displayMetrics.density
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 1.8f * density
+            strokeWidth = 1.9f * density
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
             this.color = color

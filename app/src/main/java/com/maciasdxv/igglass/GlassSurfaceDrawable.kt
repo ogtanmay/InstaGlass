@@ -139,7 +139,7 @@ internal class GlassSurfaceDrawable(
             null
         }
 
-        val saturation = ColorMatrix().apply { setSaturation(1.35f) }
+        val saturation = ColorMatrix().apply { setSaturation(1.65f) }
         val satEffect = RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(saturation))
         effect = if (effect != null) RenderEffect.createChainEffect(satEffect, effect) else satEffect
 
@@ -156,10 +156,10 @@ internal class GlassSurfaceDrawable(
                 setFloatUniform("size", w.toFloat(), h.toFloat())
                 setFloatUniform("offset", 0f, 0f)
                 setFloatUniform("cornerRadii", radii)
-                setFloatUniform("refractionHeight", dp(14f) * scale)
+                setFloatUniform("refractionHeight", dp(18f) * scale)
                 setFloatUniform("refractionAmount", -lensAmt)
-                setFloatUniform("depthEffect", 0.65f)
-                if (lensChromatic) setFloatUniform("chromaticAberration", 0.75f)
+                setFloatUniform("depthEffect", 0.7f)
+                if (lensChromatic) setFloatUniform("chromaticAberration", 0.85f)
             }
             val lensEffect = RenderEffect.createRuntimeShaderEffect(lensShader, "content")
             effect = RenderEffect.createChainEffect(lensEffect, effect)

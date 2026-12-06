@@ -19,7 +19,6 @@ import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.ViewTreeObserver
@@ -27,18 +26,18 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.maciasdxv.igglass.ContextMenuOverlay
 import com.maciasdxv.igglass.GlassParams
 import com.maciasdxv.igglass.GlassSurfaceDrawable
-import com.maciasdxv.igglass.Settings
 import com.maciasdxv.igglass.safe
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
  * Vista previa en vivo para la sección "Menus & Modals":
- * muestra en tiempo real el menú contextual flotante estilo iOS 26 (con
- * tarjeta peek y borde especular), la vista en cuadrícula y una hoja modal
- * translúcida sobre un feed con desplazamiento automático.
+ * muestra en tiempo real la tarjeta peek con encabezado de autor, el menú
+ * flotante translúcido con iconos a la izquierda + etiquetas y bordes
+ * especulares suaves, la vista en cuadrícula y una hoja modal translúcida.
  *
  * Lee [GlassParams] en cada frame para que cualquier deslizador se refleje
  * al instante.
@@ -78,11 +77,11 @@ internal class PreviewMenuView(context: Context) : FrameLayout(context) {
 
     private val backdropView = SampleFeedOrGridView(context, { light }, { mode == Mode.GRID })
     private val backdropNode = RenderNode("igglass-preview-menu-bg")
-    private val backdropScale = 0.25f
+    private val backdropScale = 0.35f
     private var appliedBlur = -1f
     private val scrimPaint = Paint()
 
-    // Tarjeta peek + menú flotante (lado a lado para caber cómodamente en el visor de ajustes).
+    // Tarjeta peek con encabezado de autor + menú flotante con iconos a la izquierda.
     private val contextStage: FrameLayout
     private val peekCard: PeekThumbView
     private val menuCard: LinearLayout
@@ -124,7 +123,7 @@ internal class PreviewMenuView(context: Context) : FrameLayout(context) {
         menuCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             val padV = dpx(4f)
-            setPadding(0, padV, 0, padV)
+            setPadding(dpx(4f), padV, dpx(4f), padV)
         }
         menuGlass = GlassSurfaceDrawable(
             host = menuCard,
@@ -159,7 +158,6 @@ internal class PreviewMenuView(context: Context) : FrameLayout(context) {
         rebuildGlassCards()
         updateModeVisibility()
 
-        // Tocar el fondo en Post/Grid oculta o vuelve a mostrar el menú con un mensaje breve.
         contextStage.setOnClickListener {
             if (mode == Mode.MODAL) return@setOnClickListener
             menuDismissedByTap = !menuDismissedByTap
@@ -187,30 +185,49 @@ internal class PreviewMenuView(context: Context) : FrameLayout(context) {
 
         menuCard.removeAllViews()
         val items = listOf(
-            "Like" to 0xFFFF375F.toInt(),
-            "Comment" to fg,
-            "Share" to fg,
-            "Save" to fg,
+            Triple("Like", ContextMenuOverlay.GlyphKind.HEART, fg),
+            Triple("Comment", ContextMenuOverlay.GlyphKind.COMMENT, fg),
+            Triple("Share", ContextMenuOverlay.GlyphKind.SHARE, fg),
+            Triple("Save", ContextMenuOverlay.GlyphKind.BOOKMARK, fg),
         )
-        items.forEachIndexed { idx, (label, color) ->
+        items.forEachIndexed { idx, (label, glyph, color) ->
             if (idx > 0) {
                 val div = View(context).apply {
-                    setBackgroundColor(if (light) Color.argb(22, 0, 0, 0) else Color.argb(26, 255, 255, 255))
+                    setBackgroundColor(if (light) Color.argb(20, 0, 0, 0) else Color.argb(24, 255, 255, 255))
                 }
-                menuCard.addView(div, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 1))
+                menuCard.addView(
+                    div,
+                    LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
+                        leftMargin = dpx(10f)
+                        rightMargin = dpx(10f)
+                    },
+                )
             }
-            val row = TextView(context).apply {
-                text = label
-                textSize = 13.5f
-                typeface = Typeface.create(Typeface.DEFAULT, 500, false)
-                setTextColor(color)
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dpx(14f), dpx(8f), dpx(14f), dpx(8f))
+                setPadding(dpx(12f), dpx(7f), dpx(12f), dpx(7f))
                 setOnClickListener {
                     performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                     Toast.makeText(context, "$label selected", Toast.LENGTH_SHORT).show()
                 }
             }
+            row.addView(
+                PreviewGlyphView(context, glyph, color),
+                LinearLayout.LayoutParams(dpx(18f), dpx(18f)).apply {
+                    rightMargin = dpx(10f)
+                },
+            )
+            row.addView(
+                TextView(context).apply {
+                    text = label
+                    textSize = 13.5f
+                    typeface = Typeface.create(Typeface.DEFAULT, 500, false)
+                    setTextColor(color)
+                    setSingleLine()
+                },
+                LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f),
+            )
             menuCard.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
 
@@ -299,22 +316,23 @@ internal class PreviewMenuView(context: Context) : FrameLayout(context) {
 
         val pad = dpx(14f)
         val gap = dpx(12f)
-        val menuW = dpx(148f).coerceAtMost((w - pad * 2) / 2)
+        val menuW = dpx(164f).coerceAtMost((w - pad * 2) / 2)
         menuCard.measure(
             MeasureSpec.makeMeasureSpec(menuW, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(h - pad * 2, MeasureSpec.AT_MOST),
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
         )
-        val mh = menuCard.measuredHeight
+        val mh = menuCard.measuredHeight.coerceAtMost(h - pad * 2)
 
-        val availPeekW = (w - pad * 2 - gap - menuW).coerceAtLeast(dpx(96f))
-        val peekSize = minOf(availPeekW, h - pad * 2)
-        val peekTop = (h - peekSize) / 2
+        val availPeekW = (w - pad * 2 - gap - menuW).coerceAtLeast(dpx(108f))
+        val peekW = availPeekW.coerceAtMost(h - pad * 2 + dpx(24f))
+        val peekH = (h - pad * 2).coerceAtMost(peekW + dpx(26f))
+        val peekTop = (h - peekH) / 2
         val menuTop = (h - mh) / 2
-        val totalW = peekSize + gap + menuW
+        val totalW = peekW + gap + menuW
         val startX = (w - totalW) / 2
 
-        peekCard.layout(startX, peekTop, startX + peekSize, peekTop + peekSize)
-        menuCard.layout(startX + peekSize + gap, menuTop, startX + totalW, menuTop + mh)
+        peekCard.layout(startX, peekTop, startX + peekW, peekTop + peekH)
+        menuCard.layout(startX + peekW + gap, menuTop, startX + totalW, menuTop + mh)
         menuGlass.setBounds(0, 0, menuCard.width, menuCard.height)
     }
 
@@ -380,14 +398,14 @@ internal class PreviewMenuView(context: Context) : FrameLayout(context) {
         rec.scale(1f / backdropScale, 1f / backdropScale)
         rec.drawRenderNode(backdropNode)
         rec.restore()
-        val dimAlpha = (GlassParams.MENU_BACKDROP_DIM * 255).roundToInt().coerceIn(0, 255)
+        val dimAlpha = ((GlassParams.MENU_BACKDROP_DIM * 0.45f) * 255).roundToInt().coerceIn(0, 255)
         if (dimAlpha > 0) {
             scrimPaint.color = Color.argb(dimAlpha, 0, 0, 0)
             rec.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
         }
     }
 
-    /** Tarjeta peek elevada que muestra la foto de muestra con esquinas continuas y borde sutil. */
+    /** Tarjeta peek unificada con encabezado de autor (avatar + usuario) y media redondeada. */
     private class PeekThumbView(
         context: Context,
         private val light: () -> Boolean,
@@ -396,6 +414,7 @@ internal class PreviewMenuView(context: Context) : FrameLayout(context) {
         private val density = resources.displayMetrics.density
         private fun dp(v: Float) = v * density
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = Color.WHITE
@@ -403,6 +422,7 @@ internal class PreviewMenuView(context: Context) : FrameLayout(context) {
         }
         private val rect = RectF()
         private val src = android.graphics.Rect()
+        private val clipPath = Path()
         private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create(Typeface.DEFAULT, 600, false)
             textSize = dp(11f)
@@ -422,27 +442,47 @@ internal class PreviewMenuView(context: Context) : FrameLayout(context) {
             val w = width.toFloat()
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
+            val dark = !light()
+
+            val headerH = dp(30f)
+            headerPaint.color = if (dark) 0xFF1A1C20.toInt() else 0xFFF7F8FA.toInt()
+            canvas.drawRect(0f, 0f, w, headerH, headerPaint)
+
+            val avSize = dp(18f)
+            val cx = dp(8f) + avSize / 2f
+            val cy = headerH / 2f
+            val avatar = PreviewPosts.avatar
+            if (avatar != null) {
+                canvas.save()
+                clipPath.rewind()
+                clipPath.addCircle(cx, cy, avSize / 2f, Path.Direction.CW)
+                canvas.clipPath(clipPath)
+                rect.set(cx - avSize / 2f, cy - avSize / 2f, cx + avSize / 2f, cy + avSize / 2f)
+                canvas.drawBitmap(avatar, null, rect, paint)
+                canvas.restore()
+            } else {
+                paint.color = 0xFF8E8E93.toInt()
+                canvas.drawCircle(cx, cy, avSize / 2f, paint)
+            }
+            textPaint.color = if (dark) Color.WHITE else 0xFF111315.toInt()
+            val fm = textPaint.fontMetrics
+            val ty = headerH / 2f - (fm.ascent + fm.descent) / 2f
+            canvas.drawText(PreviewPosts.CREATOR, dp(8f) + avSize + dp(6f), ty, textPaint)
+
             val img = PreviewPosts.images.getOrNull(if (isGrid()) 1 else 0)
-            rect.set(0f, 0f, w, h)
+            rect.set(0f, headerH, w, h)
             if (img != null) {
-                val scale = maxOf(w / img.width, h / img.height)
+                val scale = maxOf(w / img.width, (h - headerH) / img.height)
                 val sw = (w / scale).toInt()
-                val sh = (h / scale).toInt()
+                val sh = ((h - headerH) / scale).toInt()
                 val sx = (img.width - sw) / 2
                 val sy = (img.height - sh) / 2
                 src.set(sx, sy, sx + sw, sy + sh)
                 canvas.drawBitmap(img, src, rect, paint)
             } else {
-                paint.shader = LinearGradient(0f, 0f, w, h, 0xFF833AB4.toInt(), 0xFFE1306C.toInt(), Shader.TileMode.CLAMP)
+                paint.shader = LinearGradient(0f, headerH, w, h, 0xFF833AB4.toInt(), 0xFFE1306C.toInt(), Shader.TileMode.CLAMP)
                 canvas.drawRect(rect, paint)
                 paint.shader = null
-            }
-
-            if (!isGrid()) {
-                paint.color = Color.argb(140, 0, 0, 0)
-                canvas.drawRect(0f, h - dp(26f), w, h, paint)
-                textPaint.color = Color.WHITE
-                canvas.drawText("@${PreviewPosts.CREATOR}", dp(10f), h - dp(9f), textPaint)
             }
 
             rimPaint.alpha = if (light()) 90 else 65
@@ -450,6 +490,69 @@ internal class PreviewMenuView(context: Context) : FrameLayout(context) {
                 dp(0.4f), dp(0.4f), w - dp(0.4f), h - dp(0.4f),
                 dp(18f), dp(18f), rimPaint,
             )
+        }
+    }
+
+    /** Glifo vectorial para las filas de vista previa. */
+    private class PreviewGlyphView(
+        context: Context,
+        private val kind: ContextMenuOverlay.GlyphKind,
+        color: Int,
+    ) : View(context) {
+        private val density = resources.displayMetrics.density
+        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.7f * density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            this.color = color
+            pathEffect = CornerPathEffect(1f * density)
+        }
+        private val path = Path()
+        private val heartTemplate = androidx.core.graphics.PathParser.createPathFromPathData(
+            "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09" +
+                "C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z",
+        )
+        private val matrix = android.graphics.Matrix()
+
+        override fun onDraw(canvas: Canvas) {
+            val s = minOf(width, height).toFloat()
+            if (s <= 0f) return
+            when (kind) {
+                ContextMenuOverlay.GlyphKind.HEART -> {
+                    val k = s / 22f
+                    matrix.setTranslate(-1f, -2f)
+                    matrix.postScale(k, k)
+                    path.rewind()
+                    heartTemplate.transform(matrix, path)
+                    canvas.drawPath(path, stroke)
+                }
+                ContextMenuOverlay.GlyphKind.COMMENT -> {
+                    canvas.drawCircle(s * 0.5f, s * 0.48f, s * 0.38f, stroke)
+                    canvas.drawLine(s * 0.22f, s * 0.78f, s * 0.08f, s * 0.92f, stroke)
+                }
+                ContextMenuOverlay.GlyphKind.SHARE -> {
+                    path.rewind()
+                    path.moveTo(s * 0.46f, s * 0.62f)
+                    path.lineTo(s * 0.68f, s * 0.92f)
+                    path.lineTo(s * 0.92f, s * 0.08f)
+                    path.lineTo(s * 0.08f, s * 0.34f)
+                    path.lineTo(s * 0.42f, s * 0.58f)
+                    path.lineTo(s * 0.60f, s * 0.40f)
+                    canvas.drawPath(path, stroke)
+                }
+                ContextMenuOverlay.GlyphKind.BOOKMARK -> {
+                    path.rewind()
+                    path.moveTo(s * 0.18f, s * 0.10f)
+                    path.lineTo(s * 0.82f, s * 0.10f)
+                    path.lineTo(s * 0.82f, s * 0.92f)
+                    path.lineTo(s * 0.50f, s * 0.65f)
+                    path.lineTo(s * 0.18f, s * 0.92f)
+                    path.close()
+                    canvas.drawPath(path, stroke)
+                }
+                else -> Unit
+            }
         }
     }
 

@@ -8,7 +8,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.widget.FrameLayout
+import android.widget.TextView
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedHelpers
 import java.util.WeakHashMap
@@ -134,6 +134,7 @@ internal object PostContextMenuHook {
 
             val rootContainer = (decor.findViewById<View>(android.R.id.content) as? ViewGroup) ?: decor
             val actions = buildActions(hit)
+            val authorHeader = extractAuthorHeader(decor, hit)
             val isDark = {
                 val night = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
                 night == Configuration.UI_MODE_NIGHT_YES
@@ -146,6 +147,7 @@ internal object PostContextMenuHook {
                 actions = actions,
                 isDark = isDark,
                 isGridItem = hit.isGridItem,
+                authorHeader = authorHeader,
                 onDismissed = {
                     if (activeOverlay != null) activeOverlay = null
                     dragActiveFromLongPress = false
@@ -254,6 +256,32 @@ internal object PostContextMenuHook {
                     },
                 ),
             )
+        }
+
+        private fun extractAuthorHeader(decor: ViewGroup, hit: HitTarget): ContextMenuOverlay.AuthorHeader {
+            val searchRoot = hit.feedRoot ?: decor
+            val nameView = findByNames(searchRoot, AUTHOR_NAME_IDS) as? TextView
+                ?: if (hit.isGridItem) findByNames(decor, PROFILE_TITLE_IDS) as? TextView else null
+            val avatarView = findByNames(searchRoot, AUTHOR_AVATAR_IDS)
+                ?: if (hit.isGridItem) findByNames(decor, PROFILE_AVATAR_IDS) else null
+
+            val rawName = nameView?.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            val fallbackFromDesc = if (rawName == null) {
+                parseAuthorFromDescription(hit.targetView.contentDescription?.toString())
+            } else {
+                null
+            }
+            val username = rawName ?: fallbackFromDesc ?: "Instagram"
+            return ContextMenuOverlay.AuthorHeader(username = username, avatarView = avatarView)
+        }
+
+        private fun parseAuthorFromDescription(desc: String?): String? {
+            if (desc.isNullOrBlank()) return null
+            val marker = " by "
+            val idx = desc.indexOf(marker, ignoreCase = true)
+            if (idx < 0) return null
+            val rest = desc.substring(idx + marker.length).trim()
+            return rest.split(' ', ',', '.', '\n').firstOrNull()?.takeIf { it.isNotEmpty() }
         }
 
         private fun dispatchClick(view: View) {
@@ -405,6 +433,23 @@ internal object PostContextMenuHook {
         "media_set_row_content_identifier",
         "preview_image",
         "grid_item_container",
+    )
+
+    private val AUTHOR_NAME_IDS = setOf(
+        "row_feed_photo_profile_name",
+        "feed_header_username",
+    )
+    private val AUTHOR_AVATAR_IDS = setOf(
+        "row_feed_photo_profile_imageview",
+        "profile_picture",
+    )
+    private val PROFILE_TITLE_IDS = setOf(
+        "action_bar_title",
+        "action_bar_large_title",
+        "profile_header_full_name",
+    )
+    private val PROFILE_AVATAR_IDS = setOf(
+        "row_profile_header_imageview",
     )
 
     private val EXCLUDED_IDS = setOf(
