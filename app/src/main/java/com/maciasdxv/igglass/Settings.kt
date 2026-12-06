@@ -26,6 +26,7 @@ internal object Settings {
         TOUCH("Touch"),
         SCROLL("Scrolling"),
         TABLET("Tablet"),
+        MENUS("Menus & Modals"),
     }
 
     sealed class Setting(
@@ -137,6 +138,32 @@ internal object Settings {
             field = P::RAIL_CAPSULE_MARGIN_H_DP, min = 0f, max = 24f, unit = "dp"),
         Number("rail_pill_inset", "Rail pill inset", Section.TABLET,
             field = P::RAIL_PILL_INSET_H_DP, min = 0f, max = 24f, unit = "dp"),
+
+        // ---- Menús y modales ----
+        Bool("context_menu_glass", "Floating context menus", Section.MENUS,
+            "Long-press posts or grid items for an iOS-style peek card and glass menu.", needsRestart = true, field = P::CONTEXT_MENU_GLASS),
+        Bool("modal_glass", "Translucent modals & sheets", Section.MENUS,
+            "Dialogs, pop-up menus and bottom sheets use liquid glass.", field = P::MODAL_GLASS),
+        Bool("menu_drag_select", "Drag to select", Section.MENUS,
+            "Slide your finger straight into the menu and release to pick an action.", field = P::MENU_DRAG_TO_SELECT),
+        Number("menu_blur", "Glass blur", Section.MENUS,
+            field = P::MENU_BLUR_DP, min = 0f, max = 32f, unit = "dp"),
+        Number("menu_backdrop_blur", "Backdrop blur", Section.MENUS,
+            "Blur behind the peek card when a context menu opens.", field = P::MENU_BACKDROP_BLUR_DP, min = 0f, max = 32f, unit = "dp"),
+        Number("menu_backdrop_dim", "Backdrop dim", Section.MENUS,
+            field = P::MENU_BACKDROP_DIM, min = 0f, max = 0.8f, unit = "%"),
+        Number("menu_tint", "Tint (dark theme)", Section.MENUS,
+            field = P::MENU_TINT_ALPHA, min = 0f, max = 1f, unit = "%"),
+        Number("menu_tint_light", "Tint (light theme)", Section.MENUS,
+            field = P::MENU_TINT_ALPHA_LIGHT, min = 0f, max = 1f, unit = "%"),
+        Number("menu_corner_radius", "Corner radius", Section.MENUS,
+            field = P::MENU_CORNER_RADIUS_DP, min = 8f, max = 32f, unit = "dp"),
+        Number("menu_rim_alpha", "Specular border", Section.MENUS,
+            field = P::MENU_RIM_ALPHA, min = 0f, max = 1f, unit = "%"),
+        Number("menu_lens_amount", "Lens strength", Section.MENUS,
+            field = P::MENU_LENS_AMOUNT_DP, min = 0f, max = 24f, unit = "dp"),
+        Number("peek_card_scale", "Peek card scale", Section.MENUS,
+            field = P::PEEK_CARD_SCALE, min = 1.0f, max = 1.10f, unit = "×"),
     )
 
     /** Sube con cada cambio aplicado; quien cachea algo calculado con los ajustes lo compara. */

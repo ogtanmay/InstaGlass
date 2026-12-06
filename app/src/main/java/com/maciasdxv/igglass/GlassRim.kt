@@ -48,11 +48,15 @@ internal class GlassRim(private val density: Float) {
      * ancho y su mitad exterior queda fuera.
      */
     fun draw(canvas: Canvas, path: Path, w: Float, h: Float, radius: Float, alpha: Float) {
+        draw(canvas, path, w, h, floatArrayOf(radius, radius, radius, radius), alpha)
+    }
+
+    fun draw(canvas: Canvas, path: Path, w: Float, h: Float, radii: FloatArray, alpha: Float) {
         if (GlassParams.RIM_WIDTH_DP <= 0f || alpha <= 0f) return
         paint.alpha = (alpha * 255).roundToInt()
         paint.strokeWidth = ceil(GlassParams.RIM_WIDTH_DP * density) * 2f
         shader.setFloatUniform("size", w, h)
-        shader.setFloatUniform("cornerRadii", floatArrayOf(radius, radius, radius, radius))
+        shader.setFloatUniform("cornerRadii", radii)
         shader.setColorUniform("color", Color.WHITE)
         shader.setFloatUniform("angle", Math.toRadians(GlassParams.RIM_ANGLE_DEG.toDouble()).toFloat())
         shader.setFloatUniform("falloff", GlassParams.RIM_FALLOFF)

@@ -262,4 +262,42 @@ internal object GlassParams {
 
     /** Margen horizontal de la píldora dentro de la cápsula vertical. */
     @JvmField var RAIL_PILL_INSET_H_DP = 10f
+
+    // ---- Menús contextuales y modales (iOS 26 Liquid Glass) -----------------
+
+    /** Menú flotante y tarjeta peek al mantener pulsado un post o elemento de cuadrícula. */
+    @JvmField var CONTEXT_MENU_GLASS = true
+
+    /** Modales, diálogos y hojas inferiores de Instagram con vidrio translúcido. */
+    @JvmField var MODAL_GLASS = true
+
+    /** Arrastrar el dedo desde la pulsación larga por las opciones del menú y soltar para elegir. */
+    @JvmField var MENU_DRAG_TO_SELECT = true
+
+    /** Desenfoque del contenido detrás del menú flotante o modal. */
+    @JvmField var MENU_BLUR_DP = 18f
+
+    /** Desenfoque del fondo detrás de la tarjeta peek y el menú contextual. */
+    @JvmField var MENU_BACKDROP_BLUR_DP = 16f
+
+    /** Oscurecimiento del fondo detrás del menú contextual (0..0.8). */
+    @JvmField var MENU_BACKDROP_DIM = 0.38f
+
+    /** Velo de color del menú/modal en tema oscuro (material regular para legibilidad). */
+    @JvmField var MENU_TINT_ALPHA = 0.58f
+
+    /** Velo de color del menú/modal en tema claro. */
+    @JvmField var MENU_TINT_ALPHA_LIGHT = 0.78f
+
+    /** Radio de las esquinas de los menús flotantes y diálogos. */
+    @JvmField var MENU_CORNER_RADIUS_DP = 20f
+
+    /** Intensidad del borde especular en menús y modales. */
+    @JvmField var MENU_RIM_ALPHA = 0.55f
+
+    /** Fuerza de refracción en los bordes del vidrio de menús y modales. */
+    @JvmField var MENU_LENS_AMOUNT_DP = 10f
+
+    /** Escala de elevación de la tarjeta peek al mantener pulsado. */
+    @JvmField var PEEK_CARD_SCALE = 1.03f
 }

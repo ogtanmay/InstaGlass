@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Palette as PaletteIcon
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SwipeVertical
@@ -153,6 +154,7 @@ private val Settings.Section.description: String
         Settings.Section.TOUCH -> "Press, glow and stretch"
         Settings.Section.SCROLL -> "Shrinking while you scroll"
         Settings.Section.TABLET -> "The side rail on tablets"
+        Settings.Section.MENUS -> "Peek cards, context menus and glass modals"
     }
 
 private val Settings.Section.icon: ImageVector
@@ -163,11 +165,13 @@ private val Settings.Section.icon: ImageVector
         Settings.Section.TOUCH -> Icons.Rounded.TouchApp
         Settings.Section.SCROLL -> Icons.Rounded.SwipeVertical
         Settings.Section.TABLET -> Icons.Rounded.TabletAndroid
+        Settings.Section.MENUS -> Icons.Rounded.Layers
     }
 /** Secciones cuyos ajustes se ven en la barra de muestra. */
 private val Settings.Section.hasPreview: Boolean
     get() = this == Settings.Section.CAPSULE || this == Settings.Section.PILL ||
-        this == Settings.Section.TOUCH || this == Settings.Section.SCROLL
+        this == Settings.Section.TOUCH || this == Settings.Section.SCROLL ||
+        this == Settings.Section.MENUS
 
 /** Estado de navegación de la app; vive fuera del tema (ver MainActivity). */
 private class NavState {
@@ -362,14 +366,26 @@ private fun SectionScreen(
         fab = { RestartFab() },
         header = if (section.hasPreview) {
             {
-                // Fija arriba: se ve el cambio mientras mueves los controles de abajo.
-                Column(Modifier.padding(bottom = 8.dp)) {
-                    Preview(
-                        demoCompact = section == Settings.Section.SCROLL,
-                        light = lightPreview,
-                        modifier = Modifier.padding(horizontal = 16.dp).height(200.dp),
-                    )
-                    PreviewControls(lightPreview, onLightChange)
+                if (section == Settings.Section.MENUS) {
+                    var menuMode by remember { mutableStateOf(PreviewMenuView.Mode.POST) }
+                    Column(Modifier.padding(bottom = 8.dp)) {
+                        MenuPreview(
+                            mode = menuMode,
+                            light = lightPreview,
+                            modifier = Modifier.padding(horizontal = 16.dp).height(216.dp),
+                        )
+                        MenuPreviewControls(lightPreview, onLightChange, menuMode) { menuMode = it }
+                    }
+                } else {
+                    // Fija arriba: se ve el cambio mientras mueves los controles de abajo.
+                    Column(Modifier.padding(bottom = 8.dp)) {
+                        Preview(
+                            demoCompact = section == Settings.Section.SCROLL,
+                            light = lightPreview,
+                            modifier = Modifier.padding(horizontal = 16.dp).height(200.dp),
+                        )
+                        PreviewControls(lightPreview, onLightChange)
+                    }
                 }
             }
         } else {
@@ -518,6 +534,45 @@ private fun restartInstagram(context: Context) {
 @Composable
 private fun PreviewControls(light: Boolean, onLightChange: (Boolean) -> Unit) {
     Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
+        SegmentedRow(listOf("Dark", "Light"), if (light) 1 else 0, { onLightChange(it == 1) })
+    }
+}
+
+@Composable
+private fun MenuPreview(mode: PreviewMenuView.Mode, light: Boolean, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        AndroidView(
+            factory = { PreviewMenuView(it) },
+            update = {
+                if (it.mode != mode) it.mode = mode
+                if (it.light != light) it.light = light
+            },
+            modifier = Modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(24.dp)),
+        )
+    }
+}
+
+@Composable
+private fun MenuPreviewControls(
+    light: Boolean,
+    onLightChange: (Boolean) -> Unit,
+    mode: PreviewMenuView.Mode,
+    onModeChange: (PreviewMenuView.Mode) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SegmentedRow(
+            PreviewMenuView.Mode.entries.map { it.label },
+            mode.ordinal,
+            { onModeChange(PreviewMenuView.Mode.entries[it]) },
+        )
         SegmentedRow(listOf("Dark", "Light"), if (light) 1 else 0, { onLightChange(it == 1) })
     }
 }

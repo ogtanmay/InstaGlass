@@ -37,6 +37,12 @@ android {
     }
 
     signingConfigs {
+        create("debugConfig") {
+            storeFile = file("${rootDir}/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (releaseStoreFile?.exists() == true) {
             create("release") {
                 storeFile = releaseStoreFile
@@ -48,6 +54,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debugConfig")
+        }
         release {
             // R8 quita lo que no se usa de Compose y los iconos; el módulo se
             // conserva entero (ver proguard-rules.pro).

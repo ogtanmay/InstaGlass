@@ -35,6 +35,8 @@ class HookEntry : IXposedHookLoadPackage {
         safe("hook ViewGroup.measureChildWithMargins") { hookMeasureChildWithMargins() }
         safe("hook View.onScrollChanged") { hookOnScrollChanged() }
         safe("hook SurfaceView") { hookSurfaceViews() }
+        safe("hook menús contextuales") { PostContextMenuHook.install() }
+        safe("hook modales y hojas") { ModalGlassHook.install() }
     }
 
     /** Lleva la cuenta de las SurfaceView (videos) para [VideoBlur]. */
@@ -139,6 +141,7 @@ class HookEntry : IXposedHookLoadPackage {
                         safe("releer ajustes") { ModulePrefs.reloadIfChanged() }
                         val decor = activity.window?.decorView ?: return@safe
                         decor.post { safe("píldora") { TabBarGlass.attach(activity) } }
+                        decor.post { safe("modales") { ModalGlassHook.attachToActivity(activity) } }
                         if (Config.dumpEnabled) {
                             // Esperar a que Instagram infle y coloque sus vistas.
                             decor.postDelayed({
