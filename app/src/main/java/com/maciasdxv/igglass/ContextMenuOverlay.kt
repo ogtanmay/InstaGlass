@@ -83,11 +83,14 @@ internal class ContextMenuOverlay(
     private fun dpx(v: Float) = (v * density).roundToInt()
 
     private val backdropScale = 0.35f
+    private val rawBackdropScale = 0.5f
     private val backdropNode = RenderNode("igglass-ctx-backdrop")
+    private val rawBackdropNode = RenderNode("igglass-ctx-raw-backdrop")
     private val peekNode = RenderNode("igglass-ctx-peek")
     private val avatarNode = RenderNode("igglass-ctx-avatar")
 
     private var backdropReady = false
+    private var rawBackdropReady = false
     private var peekReady = false
     private var avatarReady = false
     private var avatarSrcW = 1
@@ -224,15 +227,24 @@ internal class ContextMenuOverlay(
 
         // Menú flotante de vidrio líquido desacoplado (iconos a la izquierda + texto).
         menuCard = FrameLayout(context).apply {
-            clipChildren = false
-            clipToPadding = false
+            clipChildren = true
+            clipToPadding = true
+            clipToOutline = true
+            elevation = dp(18f)
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    val maxR = minOf(view.width, view.height) / 2f
+                    val r = dp(GlassParams.MENU_CORNER_RADIUS_DP).coerceIn(0f, maxR)
+                    outline.setRoundRect(0, 0, view.width, view.height, r)
+                }
+            }
         }
         menuGlass = GlassSurfaceDrawable(
             host = menuCard,
             sources = { emptyList() },
             themeColor = themeColorProvider,
             topCornersOnly = false,
-            drawShadow = true,
+            drawShadow = false,
             customRecorder = { rec -> recordMenuBackdrop(rec) },
         )
         menuCard.background = menuGlass
@@ -432,6 +444,24 @@ internal class ContextMenuOverlay(
             GlassLog.w("no se pudo capturar el fondo del menú contextual", t)
         }
 
+        // 1b. Copia sin desenfoque previo para que menuGlass refracte colores nítidos en los bordes.
+        try {
+            val rw = (rootW * rawBackdropScale).roundToInt().coerceAtLeast(1)
+            val rh = (rootH * rawBackdropScale).roundToInt().coerceAtLeast(1)
+            rawBackdropNode.setPosition(0, 0, rw, rh)
+            val rec = rawBackdropNode.beginRecording(rw, rh)
+            try {
+                rec.drawColor(if (isDark()) 0xFF0C1014.toInt() else Color.WHITE)
+                rec.scale(rawBackdropScale, rawBackdropScale)
+                hostRoot.draw(rec)
+            } finally {
+                rawBackdropNode.endRecording()
+            }
+            rawBackdropReady = true
+        } catch (_: Throwable) {
+            rawBackdropReady = false
+        }
+
         // 2. Tarjeta peek del elemento pulsado.
         try {
             val tw = targetView.width.coerceAtLeast(1)
@@ -581,18 +611,16 @@ internal class ContextMenuOverlay(
 
     private fun recordMenuBackdrop(rec: Canvas) {
         rec.translate(-menuCard.left.toFloat(), -menuCard.top.toFloat())
-        if (backdropReady) {
+        if (rawBackdropReady) {
+            rec.save()
+            rec.scale(1f / rawBackdropScale, 1f / rawBackdropScale)
+            rec.drawRenderNode(rawBackdropNode)
+            rec.restore()
+        } else if (backdropReady) {
             rec.save()
             rec.scale(1f / backdropScale, 1f / backdropScale)
             rec.drawRenderNode(backdropNode)
             rec.restore()
-        }
-        val dimAlpha = ((GlassParams.MENU_BACKDROP_DIM * 0.45f) * openProgress.coerceIn(0f, 1f) * 255)
-            .roundToInt()
-            .coerceIn(0, 255)
-        if (dimAlpha > 0) {
-            scrimPaint.color = Color.argb(dimAlpha, 0, 0, 0)
-            rec.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
         }
     }
 

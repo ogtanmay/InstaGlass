@@ -35,8 +35,9 @@ internal class GlassRim(private val density: Float) {
      * Contorno fino del mismo brillo en todo el perímetro, como el de iOS.
      * Mismas condiciones que [draw]: lienzo ya recortado a [path].
      */
-    fun drawEdge(canvas: Canvas, path: Path, alpha: Float) {
+    fun drawEdge(canvas: Canvas, path: Path, alpha: Float, color: Int = Color.WHITE) {
         if (alpha <= 0f) return
+        edgePaint.color = color
         edgePaint.alpha = (alpha * 255).roundToInt()
         edgePaint.strokeWidth = ceil(GlassParams.RIM_WIDTH_DP * density) * 2f
         canvas.drawPath(path, edgePaint)

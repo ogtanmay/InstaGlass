@@ -1,5 +1,6 @@
 package com.maciasdxv.igglass
 
+import android.annotation.SuppressLint
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PixelFormat
@@ -337,6 +338,7 @@ internal class OffThreadPill private constructor(
         /** Encima del contenido de la ventana. */
         private const val LAYER_Z = 1_000
 
+        @SuppressLint("WrongConstant")
         private fun buildLayer(w: Int, h: Int): SurfaceControl = SurfaceControl.Builder()
             .setName("igglass-pill")
             .setBufferSize(w, h)

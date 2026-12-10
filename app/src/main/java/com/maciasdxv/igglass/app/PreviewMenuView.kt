@@ -77,7 +77,9 @@ internal class PreviewMenuView(context: Context) : FrameLayout(context) {
 
     private val backdropView = SampleFeedOrGridView(context, { light }, { mode == Mode.GRID })
     private val backdropNode = RenderNode("igglass-preview-menu-bg")
+    private val rawBackdropNode = RenderNode("igglass-preview-menu-raw")
     private val backdropScale = 0.35f
+    private val rawBackdropScale = 0.5f
     private var appliedBlur = -1f
     private val scrimPaint = Paint()
 
@@ -124,13 +126,24 @@ internal class PreviewMenuView(context: Context) : FrameLayout(context) {
             orientation = LinearLayout.VERTICAL
             val padV = dpx(4f)
             setPadding(dpx(4f), padV, dpx(4f), padV)
+            clipChildren = true
+            clipToPadding = true
+            clipToOutline = true
+            elevation = dp(18f)
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    val maxR = minOf(view.width, view.height) / 2f
+                    val r = dp(GlassParams.MENU_CORNER_RADIUS_DP).coerceIn(0f, maxR)
+                    outline.setRoundRect(0, 0, view.width, view.height, r)
+                }
+            }
         }
         menuGlass = GlassSurfaceDrawable(
             host = menuCard,
             sources = { emptyList() },
             themeColor = { themeColor },
             topCornersOnly = false,
-            drawShadow = true,
+            drawShadow = false,
             customRecorder = { rec -> recordStageBackdropFor(menuCard, rec) },
         )
         menuCard.background = menuGlass
@@ -377,6 +390,18 @@ internal class PreviewMenuView(context: Context) : FrameLayout(context) {
                 else null,
             )
         }
+
+        val rw = (w * rawBackdropScale).roundToInt().coerceAtLeast(1)
+        val rh = (h * rawBackdropScale).roundToInt().coerceAtLeast(1)
+        rawBackdropNode.setPosition(0, 0, rw, rh)
+        val rawRec = rawBackdropNode.beginRecording(rw, rh)
+        try {
+            rawRec.drawColor(themeColor)
+            rawRec.scale(rawBackdropScale, rawBackdropScale)
+            backdropView.draw(rawRec)
+        } finally {
+            rawBackdropNode.endRecording()
+        }
     }
 
     private fun drawBlurredStageBackdrop(canvas: Canvas) {
@@ -395,14 +420,9 @@ internal class PreviewMenuView(context: Context) : FrameLayout(context) {
     private fun recordStageBackdropFor(target: View, rec: Canvas) {
         rec.translate(-target.left.toFloat(), -target.top.toFloat())
         rec.save()
-        rec.scale(1f / backdropScale, 1f / backdropScale)
-        rec.drawRenderNode(backdropNode)
+        rec.scale(1f / rawBackdropScale, 1f / rawBackdropScale)
+        rec.drawRenderNode(rawBackdropNode)
         rec.restore()
-        val dimAlpha = ((GlassParams.MENU_BACKDROP_DIM * 0.45f) * 255).roundToInt().coerceIn(0, 255)
-        if (dimAlpha > 0) {
-            scrimPaint.color = Color.argb(dimAlpha, 0, 0, 0)
-            rec.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
-        }
     }
 
     /** Tarjeta peek unificada con encabezado de autor (avatar + usuario) y media redondeada. */

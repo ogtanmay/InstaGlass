@@ -1,0 +1,6 @@
+{
+  "name": "instaglass",
+  "description": "iOS 26-style liquid glass tab bar, draggable pill, and rootless LSPatch support for Instagram.",
+  "requestFramePermissions": [],
+  "capabilities": []
+}

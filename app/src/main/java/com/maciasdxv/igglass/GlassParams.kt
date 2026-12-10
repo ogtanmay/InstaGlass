@@ -275,28 +275,28 @@ internal object GlassParams {
     @JvmField var MENU_DRAG_TO_SELECT = true
 
     /** Desenfoque del contenido detrás del menú flotante o modal. */
-    @JvmField var MENU_BLUR_DP = 20f
+    @JvmField var MENU_BLUR_DP = 10f
 
     /** Desenfoque del fondo detrás de la tarjeta peek y el menú contextual. */
     @JvmField var MENU_BACKDROP_BLUR_DP = 4f
 
     /** Oscurecimiento del fondo detrás del menú contextual (0..0.8). */
-    @JvmField var MENU_BACKDROP_DIM = 0.40f
+    @JvmField var MENU_BACKDROP_DIM = 0.32f
 
     /** Velo de color del menú/modal en tema oscuro (translúcido para dejar brillar el fondo). */
-    @JvmField var MENU_TINT_ALPHA = 0.36f
+    @JvmField var MENU_TINT_ALPHA = 0.28f
 
-    /** Velo de color del menú/modal en tema claro. */
-    @JvmField var MENU_TINT_ALPHA_LIGHT = 0.58f
+    /** Velo de color del menú/modal en tema claro (translúcido para mostrar refracción y colores). */
+    @JvmField var MENU_TINT_ALPHA_LIGHT = 0.24f
 
     /** Radio de las esquinas de los menús flotantes y diálogos. */
     @JvmField var MENU_CORNER_RADIUS_DP = 24f
 
     /** Intensidad del borde especular en menús y modales. */
-    @JvmField var MENU_RIM_ALPHA = 0.60f
+    @JvmField var MENU_RIM_ALPHA = 0.72f
 
     /** Fuerza de refracción en los bordes del vidrio de menús y modales. */
-    @JvmField var MENU_LENS_AMOUNT_DP = 14f
+    @JvmField var MENU_LENS_AMOUNT_DP = 18f
 
     /** Escala de elevación de la tarjeta peek al mantener pulsado. */
     @JvmField var PEEK_CARD_SCALE = 1.03f

@@ -5,7 +5,6 @@ import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
@@ -62,7 +61,6 @@ internal class GlassSurfaceDrawable(
     private val rim = GlassRim(density)
     private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
-    private val inverse = Matrix()
     private val localPath = Path()
     private val rect = RectF()
     private val hostLoc = IntArray(2)
@@ -105,12 +103,11 @@ internal class GlassSurfaceDrawable(
             if (customRecorder != null) {
                 customRecorder.invoke(rec)
             } else {
-                host.getLocationInWindow(hostLoc)
-                host.matrix.invert(inverse)
+                host.getLocationOnScreen(hostLoc)
                 rec.translate(-bounds.left.toFloat(), -bounds.top.toFloat())
                 for (view in sources()) {
-                    if (!view.isShown || view === host) continue
-                    view.getLocationInWindow(srcLoc)
+                    if (!view.isShown || view === host || isAncestor(view, host)) continue
+                    view.getLocationOnScreen(srcLoc)
                     val dx = (srcLoc[0] - hostLoc[0]).toFloat()
                     val dy = (srcLoc[1] - hostLoc[1]).toFloat()
                     rec.save()
@@ -131,6 +128,15 @@ internal class GlassSurfaceDrawable(
         }
     }
 
+    private fun isAncestor(candidate: View, target: View): Boolean {
+        var p = target.parent
+        while (p is View) {
+            if (p === candidate) return true
+            p = p.parent
+        }
+        return false
+    }
+
     private fun effectFor(w: Int, h: Int): RenderEffect? {
         val blurPx = (dp(blurDp()) * scale).coerceAtLeast(0f)
         var effect: RenderEffect? = if (blurPx > 0.5f) {
@@ -139,7 +145,7 @@ internal class GlassSurfaceDrawable(
             null
         }
 
-        val saturation = ColorMatrix().apply { setSaturation(1.65f) }
+        val saturation = ColorMatrix().apply { setSaturation(1.75f) }
         val satEffect = RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(saturation))
         effect = if (effect != null) RenderEffect.createChainEffect(satEffect, effect) else satEffect
 
@@ -156,10 +162,10 @@ internal class GlassSurfaceDrawable(
                 setFloatUniform("size", w.toFloat(), h.toFloat())
                 setFloatUniform("offset", 0f, 0f)
                 setFloatUniform("cornerRadii", radii)
-                setFloatUniform("refractionHeight", dp(18f) * scale)
+                setFloatUniform("refractionHeight", dp(20f) * scale)
                 setFloatUniform("refractionAmount", -lensAmt)
-                setFloatUniform("depthEffect", 0.7f)
-                if (lensChromatic) setFloatUniform("chromaticAberration", 0.85f)
+                setFloatUniform("depthEffect", 0.85f)
+                if (lensChromatic) setFloatUniform("chromaticAberration", 0.95f)
             }
             val lensEffect = RenderEffect.createRuntimeShaderEffect(lensShader, "content")
             effect = RenderEffect.createChainEffect(lensEffect, effect)
@@ -198,7 +204,7 @@ internal class GlassSurfaceDrawable(
 
         buildPath(w, h)
 
-        if (drawShadow && canvas.isHardwareAccelerated) {
+        if (drawShadow && !host.clipToOutline && canvas.isHardwareAccelerated) {
             drawOuterShadow(canvas, b.left.toFloat(), b.top.toFloat(), w, h)
         }
 
@@ -213,11 +219,11 @@ internal class GlassSurfaceDrawable(
             canvas.restore()
         }
 
-        val tint = if (isDark) 0xFF14161A.toInt() else 0xFFFBFBFD.toInt()
+        val tint = if (isDark) 0xFF101318.toInt() else Color.WHITE
         val baseAlpha = tintAlpha().coerceIn(0f, 1f)
-        // Sin captura detrás, subir ligeramente la densidad para conservar la legibilidad del texto.
+        // Sin captura detrás, subir ligeramente la densidad manteniendo transparencia suave.
         val effectiveAlpha = if (!hasBackdrop || failed || !canvas.isHardwareAccelerated) {
-            (baseAlpha + 0.16f).coerceIn(0f, 0.92f)
+            (baseAlpha + 0.12f).coerceIn(0f, 0.78f)
         } else {
             baseAlpha
         }
@@ -227,7 +233,11 @@ internal class GlassSurfaceDrawable(
 
         val radii = cornerRadiiPx(w, h)
         val rAlpha = rimAlpha().coerceIn(0f, 1f)
-        rim.drawEdge(canvas, localPath, (rAlpha * 0.28f).coerceAtMost(0.32f))
+        if (!isDark) {
+            // En tema claro, un fino contorno neutro define la silueta del cristal sin tapar el brillo.
+            rim.drawEdge(canvas, localPath, (rAlpha * 0.14f).coerceAtMost(0.16f), Color.BLACK)
+        }
+        rim.drawEdge(canvas, localPath, (rAlpha * (if (isDark) 0.28f else 0.42f)).coerceAtMost(0.45f))
         if (canvas.isHardwareAccelerated) {
             rim.draw(canvas, localPath, w, h, radii, rAlpha)
         }
