@@ -71,8 +71,9 @@ internal fun AboutScreen(onBack: () -> Unit) {
                 BodyText(
                     "InstaGlass turns Instagram's tab bar into a floating capsule of liquid glass: " +
                         "real blur over the feed, a lens that bends light at the edges, a pill that slides " +
-                        "with spring physics and a side rail for tablets. It's only visual: it never touches " +
-                        "your account, your data or the network.\n\n" +
+                        "with spring physics and a side rail for tablets. Works on both rooted phones (LSPosed / Vector) " +
+                        "and non-root phones (LSPatch, with companion sync and an in-app menu by long-pressing Explore). " +
+                        "It's only visual: it never touches your account, your data or the network.\n\n" +
                         "Every line of it was written, built and debugged on a tablet. No PC involved.",
                     color = Palette.summary,
                     modifier = Modifier.padding(16.dp),
@@ -93,9 +94,15 @@ internal fun AboutScreen(onBack: () -> Unit) {
                 }
             }
             row {
-                ArrowRow("LSPosed / Vector", "The framework that brings the glass into Instagram",
+                ArrowRow("LSPosed / Vector", "Rooted framework for injecting the glass",
                     icon = Icons.Rounded.AutoAwesome, iconShape = MaterialShapes.Cookie6Sided.toShape()) {
                     openUrl(context, "https://github.com/JingMatrix/LSPosed")
+                }
+            }
+            row {
+                ArrowRow("LSPatch (Non-Root)", "Patch Instagram to run InstaGlass without root",
+                    icon = Icons.Rounded.AutoAwesome, iconShape = MaterialShapes.Cookie6Sided.toShape()) {
+                    openUrl(context, "https://github.com/JingMatrix/LSPatch")
                 }
             }
             row {

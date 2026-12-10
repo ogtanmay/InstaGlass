@@ -28,7 +28,7 @@ class HookEntry : IXposedHookLoadPackage {
         if (lpparam.processName != IG_PACKAGE) return
 
         GlassLog.i("módulo cargado en ${lpparam.processName}")
-        safe("leer ajustes") { ModulePrefs.load() }
+        safe("leer ajustes iniciales") { ModulePrefs.load() }
         safe("hook Activity.onCreate") { hookOnCreate() }
         safe("hook Activity.onResume") { hookOnResume() }
         safe("hook View.setLayoutParams") { hookSetLayoutParams() }
@@ -112,13 +112,20 @@ class HookEntry : IXposedHookLoadPackage {
         )
     }
 
+    private var initialContextSynced = false
+
     private fun hookOnCreate() {
         XposedHelpers.findAndHookMethod(
             Activity::class.java, "onCreate", Bundle::class.java,
             object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     safe("onCreate") {
-                        GlassLog.i("onCreate: ${param.thisObject.javaClass.name}")
+                        val activity = param.thisObject as Activity
+                        if (!initialContextSynced) {
+                            initialContextSynced = true
+                            safe("cargar ajustes con contexto") { ModulePrefs.load(activity) }
+                        }
+                        GlassLog.i("onCreate: ${activity.javaClass.name}")
                     }
                 }
             },
@@ -137,9 +144,16 @@ class HookEntry : IXposedHookLoadPackage {
                             return@safe
                         }
                         GlassLog.i("onResume: ${activity.javaClass.name}")
-                        // Volver a Instagram desde la app aplica los ajustes nuevos.
-                        safe("releer ajustes") { ModulePrefs.reloadIfChanged() }
+                        // Volver a Instagram desde la app aplica los ajustes nuevos (con o sin root).
+                        var changed = false
+                        safe("releer ajustes") { changed = ModulePrefs.reloadIfChanged(activity) }
                         val decor = activity.window?.decorView ?: return@safe
+                        if (changed) {
+                            decor.post {
+                                decor.requestLayout()
+                                decor.invalidate()
+                            }
+                        }
                         decor.post { safe("píldora") { TabBarGlass.attach(activity) } }
                         decor.post { safe("modales") { ModalGlassHook.attachToActivity(activity) } }
                         if (Config.dumpEnabled) {

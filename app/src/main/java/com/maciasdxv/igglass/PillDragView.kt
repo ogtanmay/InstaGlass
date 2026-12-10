@@ -37,9 +37,12 @@ internal class PillDragView(
     private val press: BarPressEffect?,
     /** Barra lateral: se arrastra en vertical y solo responde sobre las pestañas. */
     private val vertical: Boolean = false,
+    /** Pulsación larga sobre la pestaña Explore (`search_tab`) para abrir el menú in-app. */
+    private val onExploreLongPress: (() -> Unit)? = null,
 ) : View(context) {
 
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
     private val hitRect = Rect()
     private val inverse = Matrix()
     private val point = FloatArray(2)
@@ -53,6 +56,18 @@ internal class PillDragView(
 
     /** Toque diferido a otra pestaña, pendiente de entregar (ver [deferTap]). */
     private var pendingTap: Runnable? = null
+
+    private val exploreLongPressRunnable = Runnable {
+        if (!tracking || dragging) return@Runnable
+        tracking = false
+        press?.up()
+        val now = SystemClock.uptimeMillis()
+        val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, downX, downY, 0)
+        forward(cancel)
+        cancel.recycle()
+        bar.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        onExploreLongPress?.invoke()
+    }
 
     /** Dónde tocó el dedo, a lo largo de las pestañas, en coordenadas de la barra. */
     private var downAlongBar = 0f
@@ -84,6 +99,7 @@ internal class PillDragView(
         handle(event)
     } catch (t: Throwable) {
         GlassLog.w("fallo en el arrastre de la píldora", t)
+        removeCallbacks(exploreLongPressRunnable)
         tracking = false
         dragging = false
         false
@@ -95,12 +111,19 @@ internal class PillDragView(
                 if (!bar.isShown || !overBar(event)) return false
                 // Un toque nuevo antes de que llegara el diferido: entregarlo ya, en orden.
                 flushPendingTap()
+                removeCallbacks(exploreLongPressRunnable)
                 tracking = true
                 dragging = false
                 downX = event.x
                 downY = event.y
                 toBar(event.x, event.y)
                 downAlongBar = if (vertical) point[1] else point[0]
+                if (onExploreLongPress != null) {
+                    val idx = tabAt(point[0], point[1])
+                    if (idx != null && LayoutGuard.nameOf(tabs[idx]) == "search_tab") {
+                        postDelayed(exploreLongPressRunnable, longPressTimeout)
+                    }
+                }
                 press?.down(point[0], point[1])
                 forward(event)
             }
@@ -110,6 +133,9 @@ internal class PillDragView(
                 toBar(event.x, event.y)
                 press?.move(point[0], point[1], event.x - downX, event.y - downY)
                 if (!dragging) {
+                    if (abs(event.x - downX) > slop || abs(event.y - downY) > slop) {
+                        removeCallbacks(exploreLongPressRunnable)
+                    }
                     // a lo largo de las pestañas / de través
                     val along = along(event)
                     val across = if (vertical) event.x - downX else event.y - downY
@@ -123,6 +149,7 @@ internal class PillDragView(
             }
 
             MotionEvent.ACTION_UP -> {
+                removeCallbacks(exploreLongPressRunnable)
                 if (!tracking) return false
                 tracking = false
                 press?.up()
@@ -133,6 +160,7 @@ internal class PillDragView(
             }
 
             MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(exploreLongPressRunnable)
                 if (!tracking) return false
                 tracking = false
                 press?.up()
@@ -150,6 +178,7 @@ internal class PillDragView(
     }
 
     private fun beginDrag(event: MotionEvent) {
+        removeCallbacks(exploreLongPressRunnable)
         dragging = true
         // La barra deja de ver el gesto: ningún botón queda pulsado.
         val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
@@ -289,6 +318,7 @@ internal class PillDragView(
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(exploreLongPressRunnable)
         pendingTap?.let(::removeCallbacks)
         pendingTap = null
         super.onDetachedFromWindow()

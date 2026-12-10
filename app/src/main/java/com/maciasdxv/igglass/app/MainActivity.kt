@@ -85,18 +85,26 @@ import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
 
+    private lateinit var store: SettingsStore
+    private lateinit var nav: NavState
+    private var lastSyncedUpdatedAt = 0L
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val store = SettingsStore.open(this)
+        store = SettingsStore.open(this)
         // La vista previa usa GlassParams de este proceso: arrancar con lo guardado.
         Settings.apply(store.prefs)
+        lastSyncedUpdatedAt = store.prefs.getLong(Settings.KEY_UPDATED_AT, 0L)
         PreviewPosts.load(this)
+        nav = NavState().apply {
+            hookSyncAt = store.lastHookSyncAt
+            hookIgVersion = store.lastHookIgVersion
+        }
         setContent {
             var appearance by remember { mutableStateOf(Appearance.load(store.prefs)) }
             // Fuera del tema: cambiar de Miuix a Material reconstruye todo lo de
             // dentro, y la navegación se perdería (volvería a la portada).
-            val nav = remember { NavState() }
             AppTheme(appearance) {
                 StatusBarIcons()
                 App(store, appearance, nav) {
@@ -105,6 +113,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!::store.isInitialized || !::nav.isInitialized) return
+        val currentTs = store.prefs.getLong(Settings.KEY_UPDATED_AT, 0L)
+        if (currentTs != lastSyncedUpdatedAt) {
+            lastSyncedUpdatedAt = currentTs
+            Settings.apply(store.prefs)
+            nav.generation++
+        }
+        nav.hookSyncAt = store.lastHookSyncAt
+        nav.hookIgVersion = store.lastHookIgVersion
     }
 }
 
@@ -124,17 +145,20 @@ private fun StatusBarIcons() {
 
 /**
  * Dónde guarda la app. Con el módulo activo en LSPosed/Vector,
- * MODE_WORLD_READABLE funciona (lo intercepta el framework) y el módulo puede
- * leerlo desde Instagram. Sin él, Android lanza SecurityException: se guarda
- * en privado y la pantalla avisa que Instagram no verá los cambios.
+ * MODE_WORLD_READABLE funciona (lo intercepta el framework). Sin root (LSPatch),
+ * se guarda en MODE_PRIVATE y se sincroniza mediante [com.maciasdxv.igglass.SettingsProvider].
  */
 internal class SettingsStore(val prefs: SharedPreferences, val moduleActive: Boolean) {
+    val lastHookSyncAt: Long
+        get() = prefs.getLong(Settings.KEY_LAST_HOOK_SYNC_AT, 0L)
+
+    val lastHookIgVersion: String?
+        get() = prefs.getString(Settings.KEY_LAST_HOOK_IG_VERSION, null)
+
     companion object {
-        @Suppress("DEPRECATION")
-        fun open(context: Context): SettingsStore = try {
-            SettingsStore(context.getSharedPreferences(Settings.PREFS_NAME, Context.MODE_WORLD_READABLE), true)
-        } catch (e: SecurityException) {
-            SettingsStore(context.getSharedPreferences(Settings.PREFS_NAME, Context.MODE_PRIVATE), false)
+        fun open(context: Context): SettingsStore {
+            val (prefs, worldReadable) = com.maciasdxv.igglass.SettingsProvider.openCompanionPrefs(context)
+            return SettingsStore(prefs, worldReadable)
         }
     }
 }
@@ -176,10 +200,13 @@ private val Settings.Section.hasPreview: Boolean
 /** Estado de navegación de la app; vive fuera del tema (ver MainActivity). */
 private class NavState {
     var screen by mutableStateOf<Screen>(Screen.Home)
-    // Sube al restablecer todo, para que cada control vuelva a leer su valor.
+    // Sube al restablecer todo o sincronizar desde Instagram, para que cada control vuelva a leer su valor.
     var generation by mutableIntStateOf(0)
     // Tema de Instagram en la vista previa; se mantiene al cambiar de sección.
     var lightPreview by mutableStateOf(false)
+    // Última sincronización recibida desde Instagram vía SettingsProvider (modo sin root).
+    var hookSyncAt by androidx.compose.runtime.mutableLongStateOf(0L)
+    var hookIgVersion by mutableStateOf<String?>(null)
 }
 
 @Composable
@@ -208,6 +235,8 @@ private fun App(store: SettingsStore, appearance: Appearance, nav: NavState, onA
         when (val s = target) {
             Screen.Home -> HomeScreen(
                 store,
+                hookSyncAt = nav.hookSyncAt,
+                hookIgVersion = nav.hookIgVersion,
                 onOpen = { screen = it },
                 onResetAll = { generation++ },
             )
@@ -224,7 +253,13 @@ private fun App(store: SettingsStore, appearance: Appearance, nav: NavState, onA
 }
 
 @Composable
-private fun HomeScreen(store: SettingsStore, onOpen: (Screen) -> Unit, onResetAll: () -> Unit) {
+private fun HomeScreen(
+    store: SettingsStore,
+    hookSyncAt: Long,
+    hookIgVersion: String?,
+    onOpen: (Screen) -> Unit,
+    onResetAll: () -> Unit,
+) {
     val context = LocalContext.current
     var confirmReset by remember { mutableStateOf(false) }
     AppScaffold(
@@ -233,7 +268,7 @@ private fun HomeScreen(store: SettingsStore, onOpen: (Screen) -> Unit, onResetAl
         brand = painterResource(R.drawable.instaglass_logo),
         fab = { RestartFab() },
     ) {
-        item(key = "status") { StatusCard(store.moduleActive) }
+        item(key = "status") { StatusCard(store.moduleActive, hookSyncAt, hookIgVersion) }
         group("Glass", key = "sections") {
             Settings.Section.entries.forEach { s ->
                 row {
@@ -274,6 +309,7 @@ private fun HomeScreen(store: SettingsStore, onOpen: (Screen) -> Unit, onResetAl
             confirmReset = false
             val editor = store.prefs.edit()
             Settings.all.forEach { editor.remove(it.key) }
+            editor.putLong(Settings.KEY_UPDATED_AT, System.currentTimeMillis())
             editor.apply()
             Settings.resetFields()
             onResetAll()
@@ -471,7 +507,10 @@ private fun BoolSetting(prefs: SharedPreferences, setting: Settings.Bool) {
         checked = it
         setting.field.set(it)
         Settings.touch()
-        prefs.edit().putBoolean(setting.key, it).apply()
+        prefs.edit()
+            .putBoolean(setting.key, it)
+            .putLong(Settings.KEY_UPDATED_AT, System.currentTimeMillis())
+            .apply()
     }
 }
 
@@ -492,40 +531,61 @@ private fun NumberSetting(prefs: SharedPreferences, setting: Settings.Number) {
         valueText = format(value, setting.unit),
         canReset = value != setting.default,
         onChange = ::live,
-        onFinished = { prefs.edit().putFloat(setting.key, value).apply() },
+        onFinished = {
+            prefs.edit()
+                .putFloat(setting.key, value)
+                .putLong(Settings.KEY_UPDATED_AT, System.currentTimeMillis())
+                .apply()
+        },
         onReset = {
             live(setting.default)
-            prefs.edit().remove(setting.key).apply()
+            prefs.edit()
+                .remove(setting.key)
+                .putLong(Settings.KEY_UPDATED_AT, System.currentTimeMillis())
+                .apply()
         },
     )
 }
 
-private fun summary(setting: Settings.Setting): String? =
-    listOfNotNull(setting.summary, if (setting.needsRestart) "Restart Instagram to apply." else null)
-        .joinToString(" ")
-        .ifEmpty { null }
+private fun summary(setting: Settings.Setting): String? = Settings.formatSummary(setting)
 
-private fun format(value: Float, unit: String): String = when (unit) {
-    "%" -> "${(value * 100).roundToInt()} %"
-    "dp" -> if (value % 1f == 0f) "${value.toInt()} dp" else "%.1f dp".format(value)
-    "×" -> "%.2f×".format(value)
-    else -> "%.2f".format(value)
-}
+private fun format(value: Float, unit: String): String = Settings.formatValue(value, unit)
 
-/** Cierra Instagram con root para que cargue todos los ajustes al abrirlo otra vez. */
+/**
+ * Cierra Instagram con root para aplicar los cambios que requieren reinicio.
+ * En teléfonos sin root (LSPatch), abre Info de la app de Instagram para
+ * pulsar "Forzar detención" con un toque.
+ */
 private fun restartInstagram(context: Context) {
     thread {
         val ok = try {
             Runtime.getRuntime().exec(arrayOf("su", "-c", "am force-stop com.instagram.android")).waitFor() == 0
-        } catch (t: Throwable) {
+        } catch (_: Throwable) {
             false
         }
         android.os.Handler(context.mainLooper).post {
-            Toast.makeText(
-                context,
-                if (ok) "Instagram closed. Open it again to apply." else "Couldn't close Instagram (root denied?)",
-                Toast.LENGTH_SHORT,
-            ).show()
+            if (ok) {
+                Toast.makeText(context, "Instagram closed. Open it again to apply.", Toast.LENGTH_SHORT).show()
+            } else {
+                val installed = runCatching {
+                    context.packageManager.getPackageInfo("com.instagram.android", 0)
+                    true
+                }.getOrDefault(false)
+                if (!installed) {
+                    Toast.makeText(context, "Instagram is not installed.", Toast.LENGTH_SHORT).show()
+                } else {
+                    val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:com.instagram.android")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { context.startActivity(intent) }
+                    Toast.makeText(
+                        context,
+                        "No root — tap Force stop in App Info, then reopen Instagram.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
         }
     }
 }

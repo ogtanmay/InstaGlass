@@ -1,6 +1,8 @@
 package com.maciasdxv.igglass
 
 import android.content.SharedPreferences
+import android.os.Bundle
+import kotlin.math.roundToInt
 import kotlin.reflect.KMutableProperty0
 
 /**
@@ -10,14 +12,20 @@ import kotlin.reflect.KMutableProperty0
  * Cada ajuste apunta a un campo de [GlassParams]: su valor de fábrica es el
  * que tenga ese campo al cargar la clase.
  *
- * Almacenamiento: SharedPreferences [PREFS_NAME] de la app, en modo
- * "XSharedPreferences nuevo" de LSPosed/Vector (meta-data xposedsharedprefs):
- * la app escribe con MODE_WORLD_READABLE y el módulo lo lee con
- * XSharedPreferences desde el proceso de Instagram.
+ * Almacenamiento dual (root + non-root):
+ *  - En LSPosed/Vector con root: SharedPreferences [PREFS_NAME] en MODE_WORLD_READABLE
+ *    leído por XSharedPreferences y sincronizado por [SettingsProvider].
+ *  - En LSPatch sin root: [SettingsProvider] (ContentProvider exportado) + caché local
+ *    [LOCAL_IG_PREFS] dentro de Instagram, actualizado también desde el menú in-app.
  */
 internal object Settings {
 
     const val PREFS_NAME = "settings"
+    const val LOCAL_IG_PREFS = "igglass_local_settings"
+    const val KEY_UPDATED_AT = "_igglass_updated_at"
+    const val KEY_LAST_HOOK_SYNC_AT = "_igglass_last_hook_sync_at"
+    const val KEY_LAST_HOOK_IG_VERSION = "_igglass_last_hook_ig_version"
+    val PROVIDER_AUTHORITY: String get() = "${BuildConfig.APPLICATION_ID}.settings"
 
     enum class Section(val title: String) {
         FEATURES("Features"),
@@ -34,7 +42,7 @@ internal object Settings {
         val title: String,
         val section: Section,
         val summary: String?,
-        /** El cambio se ve al reiniciar Instagram, no al volver a él. */
+        /** El cambio se ve al reiniciar (o forzar detención de) Instagram. */
         val needsRestart: Boolean,
     )
 
@@ -166,12 +174,14 @@ internal object Settings {
             field = P::PEEK_CARD_SCALE, min = 1.0f, max = 1.10f, unit = "×"),
     )
 
+    val byKey: Map<String, Setting> = all.associateBy { it.key }
+
     /** Sube con cada cambio aplicado; quien cachea algo calculado con los ajustes lo compara. */
     @Volatile
     var version = 0
         private set
 
-    /** Un ajuste cambió en vivo (la vista previa de la app): invalidar lo cacheado. */
+    /** Un ajuste cambió en vivo (la vista previa o menú in-app): invalidar lo cacheado. */
     fun touch() {
         version++
     }
@@ -197,4 +207,62 @@ internal object Settings {
         }
         version++
     }
+
+    /** Serializa las preferencias actuales a un [Bundle] seguro para cruzar procesos. */
+    fun toBundle(prefs: SharedPreferences): Bundle = Bundle().apply {
+        putLong(KEY_UPDATED_AT, prefs.getLong(KEY_UPDATED_AT, 0L))
+        for (s in all) {
+            when (s) {
+                is Bool -> putBoolean(s.key, prefs.getBoolean(s.key, s.default))
+                is Number -> putFloat(s.key, prefs.getFloat(s.key, s.default))
+            }
+        }
+    }
+
+    /** Serializa el estado en memoria de [GlassParams] a un [Bundle]. */
+    fun currentToBundle(updatedAt: Long): Bundle = Bundle().apply {
+        putLong(KEY_UPDATED_AT, updatedAt)
+        for (s in all) {
+            when (s) {
+                is Bool -> putBoolean(s.key, s.field.get())
+                is Number -> putFloat(s.key, s.field.get())
+            }
+        }
+    }
+
+    /** Aplica un [Bundle] a [GlassParams] y opcionalmente lo persiste en [targetPrefs]. */
+    fun applyBundle(bundle: Bundle, targetPrefs: SharedPreferences? = null) {
+        val editor = targetPrefs?.edit()
+        for (s in all) {
+            when (s) {
+                is Bool -> {
+                    val v = if (bundle.containsKey(s.key)) bundle.getBoolean(s.key, s.default) else s.default
+                    s.field.set(v)
+                    editor?.putBoolean(s.key, v)
+                }
+                is Number -> {
+                    val v = if (bundle.containsKey(s.key)) bundle.getFloat(s.key, s.default) else s.default
+                    s.field.set(v.coerceIn(s.min, s.max))
+                    editor?.putFloat(s.key, v.coerceIn(s.min, s.max))
+                }
+            }
+        }
+        if (bundle.containsKey(KEY_UPDATED_AT)) {
+            editor?.putLong(KEY_UPDATED_AT, bundle.getLong(KEY_UPDATED_AT, 0L))
+        }
+        editor?.apply()
+        version++
+    }
+
+    fun formatValue(value: Float, unit: String): String = when (unit) {
+        "%" -> "${(value * 100).roundToInt()} %"
+        "dp" -> if (value % 1f == 0f) "${value.toInt()} dp" else "%.1f dp".format(value)
+        "×" -> "%.2f×".format(value)
+        else -> "%.2f".format(value)
+    }
+
+    fun formatSummary(setting: Setting): String? =
+        listOfNotNull(setting.summary, if (setting.needsRestart) "Restart Instagram to apply." else null)
+            .joinToString(" ")
+            .ifEmpty { null }
 }

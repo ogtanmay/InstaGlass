@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Leer la versión de Instagram y abrirlo desde la tarjeta de estado. -->
     <queries>
         <package android:name="com.instagram.android" />
+        <package android:name="io.github.lsposed.lspatch" />
+        <package android:name="org.lsposed.lspatch" />
     </queries>
 
     <application
@@ -20,6 +23,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Puente de ajustes para modos sin root (LSPatch) y con root. -->
+        <provider
+            android:name=".SettingsProvider"
+            android:authorities="${applicationId}.settings"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
 
         <meta-data
             android:name="xposedmodule"

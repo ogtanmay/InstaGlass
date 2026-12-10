@@ -81,8 +81,21 @@ internal object RailGlass {
                 rail.background = it
             }
             if (GlassParams.PILL_DRAG && wrapper != null) {
-                dragView = PillDragView(rail.context, rail, tabs, pill.control, press, vertical = true).also {
+                dragView = PillDragView(
+                    rail.context,
+                    rail,
+                    tabs,
+                    pill.control,
+                    press,
+                    vertical = true,
+                    onExploreLongPress = { InAppSettingsOverlay.showFromView(rail) },
+                ).also {
                     wrapper.addView(it, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                }
+            } else {
+                tabs.firstOrNull { LayoutGuard.nameOf(it) == "search_tab" }?.setOnLongClickListener {
+                    InAppSettingsOverlay.showFromView(rail)
+                    true
                 }
             }
 
@@ -122,6 +135,8 @@ internal object RailGlass {
             }
         }
 
+        private var lastSettingsVersion = Settings.version
+
         private fun onPreDraw() {
             if (!rail.isShown) return
             pill.syncLayer()
@@ -133,6 +148,13 @@ internal object RailGlass {
                 rail.background = capsule
             }
             tabBackgrounds.hide()
+            if (Settings.version != lastSettingsVersion) {
+                lastSettingsVersion = Settings.version
+                capsule.invalidateSelf()
+                pill.invalidateSelf()
+                rail.requestLayout()
+                rail.invalidate()
+            }
             capsule.updateBackdrop()
         }
 

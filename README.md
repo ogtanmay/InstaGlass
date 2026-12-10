@@ -22,7 +22,7 @@
 </div>
 
 > [!IMPORTANT]
-> InstaGlass is not affiliated with, endorsed by, or connected to Instagram or Meta in any way. It needs root and LSPosed (or Vector). Use it at your own discretion.
+> InstaGlass is not affiliated with, endorsed by, or connected to Instagram or Meta in any way. It works on **non-root** phones via **LSPatch** and on **rooted** phones via **LSPosed / Vector**. Use it at your own discretion.
 
 ---
 
@@ -51,11 +51,12 @@
     </td>
     <td width="50%" valign="top">
 
-#### The app
+#### The app & in-app menu
+- **Works without root** — supports **LSPatch** with bidirectional companion sync and an **in-app liquid glass menu** (long-press the **Explore** tab inside Instagram).
 - **Tune everything live** — blur, tint, lens, size, pill and more, with a live preview.
 - **Two styles** — HyperOS (Miuix) or Material 3 Expressive.
 - **Make it yours** — light, dark or AMOLED, wallpaper colors or your own color.
-- **One tap to restart Instagram** and apply changes.
+- **One tap to restart Instagram** (root `su` or App Info Force Stop fallback on non-root).
 
 #### Safe by design
 - **Only visual** — it never touches your account, your data or the network.
@@ -89,11 +90,20 @@ Grab the latest APK from the [**Releases**](https://github.com/maciasdav/InstaGl
 
 </div>
 
+### Non-Root Setup (LSPatch — like InstaEclipse)
+1. Install the **InstaGlass** APK and **LSPatch** (e.g. JingMatrix LSPatch).
+2. In **LSPatch**, patch a clean Instagram APK (**Local** or **Embedded** mode; enable **Inject loader dex**), uninstall the unpatched Instagram, and install the patched APK.
+3. In **LSPatch → Apps → Instagram → Module Scope**, enable **InstaGlass** (skip if you embedded InstaGlass directly into the APK).
+4. Open **Instagram**:
+   - **Long-press the Explore (Search) tab** inside Instagram anytime to open the **in-app liquid glass menu** and tune everything live.
+   - Or tune settings in the **InstaGlass** app — changes sync automatically via the companion `ContentProvider`, and tapping **Restart Instagram** opens Instagram's App Info screen so you can tap **Force stop** when needed.
+
+### Root Setup (LSPosed / Vector)
 1. Install the APK.
 2. In **LSPosed** or **Vector**, enable **InstaGlass** and tick **Instagram**.
 3. Open **InstaGlass** and tap **Restart Instagram**.
 
-That's it. You'll need **Android 13 or newer**, **root**, and **LSPosed** or **Vector**.
+Requires **Android 13 or newer**.
 
 ---
 

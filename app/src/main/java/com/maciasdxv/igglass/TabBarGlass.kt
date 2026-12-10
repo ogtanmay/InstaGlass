@@ -220,8 +220,20 @@ internal object TabBarGlass {
                 updateActive()
             }
             if (GlassParams.PILL_DRAG && wrapper != null) {
-                dragView = PillDragView(bar.context, bar, tabViews, pill.control, press).also {
+                dragView = PillDragView(
+                    bar.context,
+                    bar,
+                    tabViews,
+                    pill.control,
+                    press,
+                    onExploreLongPress = { InAppSettingsOverlay.showFromView(bar) },
+                ).also {
                     wrapper.addView(it, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                }
+            } else {
+                tabs.firstOrNull { it.first == "search_tab" }?.second?.setOnLongClickListener {
+                    InAppSettingsOverlay.showFromView(bar)
+                    true
                 }
             }
 
@@ -337,6 +349,7 @@ internal object TabBarGlass {
         }
 
         private val tabBackgrounds = TabBackgrounds(tabViews)
+        private var lastSettingsVersion = Settings.version
 
         /** False cancela este frame: el layout cambió y hay que medir de nuevo antes de dibujar. */
         private fun onPreDraw(): Boolean {
@@ -353,6 +366,12 @@ internal object TabBarGlass {
                 bar.background = capsule
             }
             tabBackgrounds.hide()
+            if (Settings.version != lastSettingsVersion) {
+                lastSettingsVersion = Settings.version
+                capsule.invalidateSelf()
+                pill.invalidateSelf()
+                bar.invalidate()
+            }
             // Respaldo de LayoutGuard: si algo cambió los márgenes por otro camino,
             // corregirlos y saltar este frame para que no se vea el layout intermedio.
             if (enforceLayout() && cancelledFrames < MAX_CANCELLED_FRAMES) {
@@ -586,7 +605,8 @@ internal object TabBarGlass {
         }
 
         /** Alto de la barra agrandada a la cápsula. */
-        private val capsuleHeight = (GlassParams.CAPSULE_HEIGHT_DP * density).toInt()
+        private val capsuleHeight: Int
+            get() = (GlassParams.CAPSULE_HEIGHT_DP * density).toInt()
 
         private fun coordinatorMargin() = if (nativeLayout()) navInset else 0
         private fun barMargin() = if (nativeLayout()) 0 else navInset
